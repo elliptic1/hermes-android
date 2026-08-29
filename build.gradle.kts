@@ -1,0 +1,5 @@
+// Versions match MiniNews-KMP's buildSrc — known-good on this machine.
+plugins {
+    id("com.android.application") version "8.10.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.0" apply false
+}

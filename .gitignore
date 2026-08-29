@@ -1,0 +1,26 @@
+# Gradle
+.gradle/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local machine config — never commit SDK path or your Hermes server address
+/local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Android
+/captures
+.externalNativeBuild
+.cxx
+*.keystore
+*.jks
+
+# Personal OTA/update helper script (never part of the public project)
+/ota-sync.sh

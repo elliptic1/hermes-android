@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark, edge-to-edge. The Hermes dashboard is dark (rgb 4,28,28); a dark
+         window background prevents a white flash on launch and makes the
+         transparent status/nav bars blend with the page. Light-on-dark icons
+         because the background is dark. Do not switch back to a light theme. -->
+    <style name="Theme.Hermes" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#041C1C</item>
+        <item name="android:colorBackground">#041C1C</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

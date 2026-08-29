@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ids for views created programmatically. -->
+    <item name="keyboard_toggle" type="id"/>
+    <item name="settings_toggle" type="id"/>
+</resources>

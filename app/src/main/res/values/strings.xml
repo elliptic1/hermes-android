@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hermes</string>
+    <string name="connecting">Connecting to Hermes…</string>
+    <string name="retry">Retry</string>
+    <string name="keyboard_toggle">⌨</string>
+    <string name="keys_hint">Special keys</string>
+</resources>

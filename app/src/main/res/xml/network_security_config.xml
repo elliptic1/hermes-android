@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext (http) is permitted app-wide because the Hermes server is typically a
+  self-hosted machine reached over a private tunnel (Tailscale/WireGuard), which
+  already encrypts the traffic. Point the app ONLY at a server you trust.
+  HTTPS servers still work — cleartext here is permissive, not exclusive.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true"/>
+</network-security-config>
