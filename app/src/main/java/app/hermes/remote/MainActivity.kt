@@ -168,6 +168,9 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (url != null && UrlRouter.isInternal(Uri.parse(url), serverHost, serverPort)) {
+                    injectTouchScrollFix()
+                }
                 if (loading) {
                     endLoad()
                     setState(ShellState.ONLINE)
@@ -413,6 +416,32 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /**
+     * Ensures the terminal's scrollback scrolls with a finger. The Hermes "chat" is
+     * an xterm.js terminal, whose scroll container (`.xterm-viewport`) must accept
+     * native touch panning on a mobile WebView — by default xterm can capture the
+     * touch and leave the page unscrollable. This injects a one-shot stylesheet that
+     * forces that container into native vertical pan-y scrolling. Idempotent (checks
+     * for its own marker), and injected per page load so it covers SPA navigation to
+     * /chat as well as direct deep links.
+     */
+    private fun injectTouchScrollFix() {
+        val js = """
+            (function(){
+              if (document.getElementById('__hermes_scroll_fix')) return;
+              var s = document.createElement('style');
+              s.id = '__hermes_scroll_fix';
+              s.textContent = [
+                '.xterm-viewport{overflow-y:scroll!important;-webkit-overflow-scrolling:touch!important;touch-action:pan-y!important;overscroll-behavior:contain!important}',
+                '.xterm{-webkit-overflow-scrolling:touch!important}',
+                'html,body{-webkit-overflow-scrolling:touch!important}'
+              ].join('\n');
+              (document.head || document.documentElement).appendChild(s);
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
 
     /**
      * Injects a physical-key press into the embedded page. If focus is already in an
