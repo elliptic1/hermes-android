@@ -35,6 +35,14 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="http" android:host="hermes.example" android:port="9119"/>
             </intent-filter>
+
+            <!-- Share target: lets other apps hand an image to this app, which then
+                 composes it into a Hermes conversation. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
         </activity>
     </application>
 </manifest>

@@ -25,6 +25,7 @@ for it.
   settings dialog, no rebuild needed. Per-build defaults come from
   `local.properties` (gitignored), so your real address never ships in the repo.
 - **Deep-link friendly** — notification taps can open straight into the app.
+- **Share images into a conversation** — pick "Hermes" from any app's share sheet, choose which conversation, add text, and send; the image is uploaded and dropped into that chat via the dashboard's own image endpoint.
 
 ---
 
@@ -66,6 +67,14 @@ Tap the **⌨** button (bottom-right) to slide up the key bar with `Esc · Tab �
 Enter · ↑ ↓ ← →`. Tap a key to send it to whatever is focused — if focus is the
 terminal it goes to the PTY; if focus is a text field it goes there. Use **Hide**
 to collapse the bar.
+
+### Share an image into a conversation
+
+From any app, share an image and pick **Hermes**. The app shows a compose
+screen: a preview of the image, a dropdown of your recent conversations, and an
+optional text field. Tap **Send** — the image is uploaded to the server and
+dropped into that conversation (typed into the terminal as `/image <path>` +
+your text). Needs the device to be connected to your Hermes server.
 
 ---
 

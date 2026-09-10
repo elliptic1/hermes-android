@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,12 +26,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * Thin shell around the Hermes dashboard served by `hermes serve` on the Mac mini.
@@ -72,6 +77,13 @@ class MainActivity : Activity() {
     private var serverHost: String = UrlRouter.HOST
     private var serverPort: Int = UrlRouter.PORT
 
+    // Share-to-conversation state: an image handed in via another app's share sheet
+    // (pendingShare) and an in-flight send once uploaded (pendingSend).
+    private data class PendingShare(val uri: Uri, val caption: String)
+    private data class PendingSend(val path: String, val caption: String)
+    private var pendingShare: PendingShare? = null
+    private var pendingSend: PendingSend? = null
+
     /** If a main-frame load takes longer than this, assume the server isn't answering. */
     private val watchdog = Runnable {
         if (loading) {
@@ -93,6 +105,7 @@ class MainActivity : Activity() {
         buildUi()
         registerNetworkCallback()
         loadDashboard()
+        handleSendIntent(intent)
     }
 
     private fun buildUi() {
@@ -170,10 +183,12 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 if (url != null && UrlRouter.isInternal(Uri.parse(url), serverHost, serverPort)) {
                     injectTouchScrollFix()
+                    schedulePendingSend()
                 }
                 if (loading) {
                     endLoad()
                     setState(ShellState.ONLINE)
+                    maybeOpenCompose()
                 }
             }
 
@@ -237,6 +252,7 @@ class MainActivity : Activity() {
             targetUrl = deep.toString()
             loadDashboard()
         }
+        handleSendIntent(intent)
     }
 
     /** (Re)attempt to reach the dashboard, routing through the status UI. */
@@ -416,6 +432,206 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    // ── Share image → conversation ──────────────────────────────────────────
+
+    /** Called when the activity is launched by another app's share sheet (ACTION_SEND). */
+    private fun handleSendIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val type = intent.type ?: ""
+        if (!type.startsWith("image/")) return
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (uri == null) return
+        pendingShare = PendingShare(uri, intent.getStringExtra(Intent.EXTRA_TEXT) ?: "")
+        maybeOpenCompose()
+    }
+
+    /** Show the compose dialog once the dashboard is reachable (its page carries the auth token). */
+    private fun maybeOpenCompose() {
+        val share = pendingShare ?: return
+        if (state != ShellState.ONLINE) return
+        showComposeDialog(share)
+    }
+
+    /** Read the dashboard's injected auth token + base path so native calls authenticate like the page. */
+    private fun readPageAuth(cb: (token: String, basePath: String) -> Unit) {
+        web.evaluateJavascript(
+            "JSON.stringify({token:(window.__HERMES_SESSION_TOKEN__||''),base:(window.__HERMES_BASE_PATH__||'')})"
+        ) { raw ->
+            var token = ""; var base = ""
+            try {
+                val o = org.json.JSONObject(raw ?: "{}")
+                token = o.optString("token"); base = o.optString("base")
+            } catch (_: Exception) {
+            }
+            cb(token, base)
+        }
+    }
+
+    private fun showComposeDialog(share: PendingShare) {
+        // The dialog needs the page auth + a live conversation list; read the token from
+        // the loaded page and fetch sessions in the background.
+        readPageAuth { token, basePath ->
+            val base = "http://$serverHost:$serverPort" + (basePath ?: "")
+            val cookie = CookieManager.getInstance().getCookie("http://$serverHost:$serverPort/")
+
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(28), dp(20), dp(28), 0)
+            }
+            content.addView(
+                ImageView(this).apply {
+                    setImageURI(share.uri)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    adjustViewBounds = true
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(180)
+                )
+            )
+
+            val sessions = ArrayList<ShareComposer.Session>()
+            val titles = ArrayList<String>()
+            val spinner = Spinner(this).apply {
+                adapter = ArrayAdapter(
+                    this@MainActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    titles
+                )
+            }
+            content.addView(
+                spinner,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            val caption = EditText(this).apply {
+                hint = "Add text (optional)"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }
+            content.addView(
+                caption,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            val dlg = AlertDialog.Builder(this)
+                .setTitle("Send image to conversation")
+                .setView(content)
+                .setPositiveButton("Send", null)
+                .setNegativeButton("Cancel", null)
+                .show()
+            // Rebinding the positive button keeps the dialog open until a conversation is chosen.
+            dlg.setOnShowListener {
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                    val sel = sessions.getOrNull(spinner.selectedItemPosition)
+                    if (sel == null) {
+                        dlg.setMessage("Choose a conversation to send to.")
+                    } else {
+                        dlg.dismiss()
+                        pendingShare = null
+                        sendImage(sel.id, share.uri, caption.text.toString(), base, token, cookie)
+                    }
+                }
+            }
+
+            Thread {
+                val list = try {
+                    ShareComposer.fetchSessions(base, token, cookie)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                runOnUiThread {
+                    if (list.isNotEmpty()) {
+                        sessions.addAll(list)
+                        titles.addAll(list.map { it.title })
+                        (spinner.adapter as ArrayAdapter<*>).notifyDataSetChanged()
+                    } else {
+                        dlg.setMessage("Couldn't load conversations — is the dashboard reachable?")
+                    }
+                }
+            }.start()
+        }
+    }
+
+    /** Upload the image, then open the chosen conversation and feed `/image <path> <text>` to the terminal. */
+    private fun sendImage(
+        sessionId: String,
+        uri: Uri,
+        caption: String,
+        base: String,
+        token: String,
+        cookie: String?,
+    ) {
+        Thread {
+            try {
+                val path = ShareComposer.uploadImage(base, token, cookie, uri, this)
+                runOnUiThread {
+                    targetUrl = base.trimEnd('/') + "/chat?resume=" + Uri.encode(sessionId)
+                    pendingSend = PendingSend(path, caption)
+                    web.loadUrl(targetUrl)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Couldn't send image: ${e.message ?: "unknown error"}") }
+            }
+        }.start()
+    }
+
+    /** Once we land in the conversation, wait for the terminal to mount, then type the message. */
+    private fun schedulePendingSend() {
+        if (pendingSend == null) return
+        handler.post(object : Runnable {
+            var tries = 0
+            override fun run() {
+                if (pendingSend == null) return
+                web.evaluateJavascript("!!document.querySelector('.xterm-helper-textarea')") { has ->
+                    if (has == "true" || has == "1") {
+                        injectPendingSend()
+                    } else if (tries++ < 40) {
+                        handler.postDelayed(this, 400)
+                    } else {
+                        pendingSend = null
+                        toast("Terminal isn't ready — resume the conversation and share again.")
+                    }
+                }
+            }
+        })
+    }
+
+    private fun injectPendingSend() {
+        val ps = pendingSend ?: return
+        pendingSend = null
+        val text = "/image " + ps.path + (if (ps.caption.isNotBlank()) " " + ps.caption else "")
+        injectTerminalText(text)
+        sendSpecialKey("Enter")
+    }
+
+    /** Insert text into the focused xterm textarea (fires its input handler → PTY). */
+    private fun injectTerminalText(text: String) {
+        val esc = org.json.JSONObject.quote(text)
+        val js = """
+            (function(){
+              var ta = document.querySelector('.xterm-helper-textarea') || document.activeElement;
+              if (!ta) return;
+              try { ta.focus(); document.execCommand('insertText', false, $esc); } catch(e) {}
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
 
     /**
      * Ensures the terminal's scrollback scrolls with a finger. The Hermes "chat" is
